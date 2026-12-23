@@ -54,7 +54,8 @@ jobs:
       - name: Run TruffleHog
         uses: trufflesecurity/trufflehog@d411fff7b8879a62509f3fa98c07f247ac089a51 # v3.95.5
         with:
-          extra_args: --results=verified --fail
+          # The action adds --fail itself; a second one stops the scan.
+          extra_args: --results=verified
 
   # CodeQL Analysis (SAST)
   codeql:
@@ -96,16 +97,9 @@ jobs:
         with:
           project: ${{ github.repository }}
           path: '.'
-          # dependency-check 13.x takes one format per --format flag and rejects
-          # 'HTML,JSON,SARIF'; the action forwards this input as a single --format,
-          # so the other formats go in args. --nodeAuditAnalyzer does not exist and
-          # --nodePackageSkipDevDependencies is a valueless switch that SKIPS dev
-          # dependencies; both Node analyzers run by default and include them.
-          format: 'HTML'
-          args: >
-            --format JSON
-            --format SARIF
-            --enableExperimental
+          # The action passes this as a single --format. ALL writes every report,
+          # including the SARIF file that the upload step below needs.
+          format: 'ALL'
 
       - name: Upload OWASP results
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
