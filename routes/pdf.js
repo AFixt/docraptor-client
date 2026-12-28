@@ -42,21 +42,26 @@ router.post('/', async (req, res) => {
   const { html, uuid } = parsed.data;
 
   try {
-    const response = await axios.post('https://docraptor.com/docs', {
-      user_credentials: env.DOCRAPTOR_API_KEY,
-      doc: {
-        test: true,
-        document_content: html,
-        name: `${uuid}.pdf`,
-        document_type: 'pdf',
-        prince_options: {
-          accessibility: true,
-          tag_svg: true,
-          lang: 'en',
-          pdf_profile: 'PDF/UA-1',
+    const response = await axios.post(
+      'https://docraptor.com/docs',
+      {
+        user_credentials: env.DOCRAPTOR_API_KEY,
+        doc: {
+          test: true,
+          document_content: html,
+          name: `${uuid}.pdf`,
+          document_type: 'pdf',
+          prince_options: {
+            accessibility: true,
+            tag_svg: true,
+            lang: 'en',
+            pdf_profile: 'PDF/UA-1',
+          },
         },
       },
-    });
+      // The PDF is binary; the default response type decodes it as text (#80).
+      { responseType: 'arraybuffer' },
+    );
 
     await s3Client.send(
       new PutObjectCommand({
