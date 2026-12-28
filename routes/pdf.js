@@ -73,6 +73,10 @@ router.post('/', async (req, res) => {
     logger.info(`PDF created and uploaded to S3 with UUID: ${uuid}`);
     res.status(201).send('PDF created and uploaded.');
   } catch (error) {
+    // The binary response type also applies to errors; decode so the log is readable.
+    if (Buffer.isBuffer(error.response?.data)) {
+      error.response.data = error.response.data.toString('utf8');
+    }
     logger.error('Error creating PDF', error);
     res.status(500).send('Error creating PDF');
   }

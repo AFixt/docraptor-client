@@ -22,6 +22,7 @@ const express = require('express');
 const axios = require('axios');
 const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
 const pdfRouter = require('../routes/pdf');
+const logger = require('../logger');
 
 const app = express();
 app.use(express.json());
@@ -37,11 +38,17 @@ const pdfBytes = Buffer.concat([
 describe('POST /pdf storage', () => {
   const stored = new Map();
   let docraptor;
+  let failure = null;
   let interceptor;
 
   beforeAll(async () => {
     docraptor = http.createServer((req, res) => {
       req.resume();
+      if (failure) {
+        res.writeHead(422, { 'Content-Type': 'application/xml' });
+        res.end(failure);
+        return;
+      }
       res.writeHead(200, { 'Content-Type': 'application/pdf' });
       res.end(pdfBytes);
     });
@@ -75,5 +82,17 @@ describe('POST /pdf storage', () => {
     const fetched = await request(app).get(`/pdf/${uuid}`).buffer(true);
     expect(fetched.status).toBe(200);
     expect(fetched.body).toEqual(pdfBytes);
+  });
+
+  it('logs the DocRaptor reason as text when a conversion fails', async () => {
+    failure = '<error>Document content is invalid.</error>';
+    const logged = jest.spyOn(logger, 'error').mockImplementation(() => {});
+
+    const response = await request(app)
+      .post('/pdf')
+      .send({ html: '<h1>Hi</h1>', uuid: '7c9e6679-7425-40de-944b-e07fc1f90ae7' });
+
+    expect(response.status).toBe(500);
+    expect(logged.mock.calls[0][1].response.data).toBe(failure);
   });
 });
