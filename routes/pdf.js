@@ -14,6 +14,16 @@ const router = express.Router();
 const s3Client = new S3Client({ region: env.AWS_REGION });
 
 const MAX_HTML_BYTES = 10_000_000;
+const MAX_REASON_CHARS = 500;
+// A run this long shared with the submitted HTML means the reason is quoting it.
+const QUOTE_CHARS = 16;
+const XML_ENTITIES = new Map([
+  ['&lt;', '<'],
+  ['&gt;', '>'],
+  ['&quot;', '"'],
+  ['&apos;', '\u0027'],
+  ['&amp;', '&'],
+]);
 
 const PostBodySchema = z.object({
   html: z.string().min(1).max(MAX_HTML_BYTES),
@@ -32,6 +42,32 @@ const UuidParamSchema = z.object({
  */
 function s3Params(uuid) {
   return { Bucket: env.S3_BUCKET, Key: `${uuid}.pdf` };
+}
+
+/**
+ * DocRaptor's explanation of a failed conversion, made safe to log: it is cut to
+ * size, and withheld if it repeats the API key or part of the submitted HTML.
+ *
+ * @param {Buffer | undefined} data - Body of the DocRaptor error response.
+ * @param {string} html - The submitted HTML.
+ * @returns {string | undefined} The reason, if there was a response body.
+ */
+function failureReason(data, html) {
+  if (!data) {
+    return;
+  }
+  const text = data
+    .toString('utf8')
+    .replaceAll(/&(?:lt|gt|quot|apos|amp);/g, entity => XML_ENTITIES.get(entity));
+  const reason = text.slice(0, MAX_REASON_CHARS);
+  const size = Math.min(QUOTE_CHARS, html.length);
+  const quotesHtml = Array.from({ length: reason.length - size + 1 }, (_, start) =>
+    reason.slice(start, start + size),
+  ).some(run => html.includes(run));
+
+  return quotesHtml || text.includes(env.DOCRAPTOR_API_KEY)
+    ? '[withheld: repeats the request]'
+    : reason;
 }
 
 router.post('/', async (req, res) => {
@@ -55,7 +91,7 @@ router.post('/', async (req, res) => {
             accessibility: true,
             tag_svg: true,
             lang: 'en',
-            pdf_profile: 'PDF/UA-1',
+            profile: 'PDF/UA-1',
           },
         },
       },
@@ -73,11 +109,17 @@ router.post('/', async (req, res) => {
     logger.info(`PDF created and uploaded to S3 with UUID: ${uuid}`);
     res.status(201).send('PDF created and uploaded.');
   } catch (error) {
-    // The binary response type also applies to errors; decode so the log is readable.
-    if (Buffer.isBuffer(error.response?.data)) {
-      error.response.data = error.response.data.toString('utf8');
-    }
-    logger.error('Error creating PDF', error);
+    // Never log the error object: it carries the request, API key and HTML included.
+    logger.error(
+      {
+        uuid,
+        errorMessage: error.message,
+        code: error.code ?? error.name,
+        status: error.response?.status ?? error.$metadata?.httpStatusCode,
+        reason: failureReason(error.response?.data, html),
+      },
+      'Error creating PDF',
+    );
     res.status(500).send('Error creating PDF');
   }
 });

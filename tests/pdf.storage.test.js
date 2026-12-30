@@ -5,7 +5,7 @@
  * server, so its response decoding runs, and S3 is held in memory.
  */
 const http = require('node:http');
-const { Readable } = require('node:stream');
+const { Readable, Writable } = require('node:stream');
 
 // Fake values, set before the router loads config, so no real key is ever used.
 Object.assign(process.env, {
@@ -39,11 +39,18 @@ describe('POST /pdf storage', () => {
   const stored = new Map();
   let docraptor;
   let failure = null;
+  let hang = false;
+  let timeout = 0;
+  let url;
+  let output = '';
   let interceptor;
 
   beforeAll(async () => {
     docraptor = http.createServer((req, res) => {
       req.resume();
+      if (hang) {
+        return;
+      }
       if (failure) {
         res.writeHead(422, { 'Content-Type': 'application/xml' });
         res.end(failure);
@@ -53,8 +60,23 @@ describe('POST /pdf storage', () => {
       res.end(pdfBytes);
     });
     await new Promise(resolve => docraptor.listen(0, '127.0.0.1', resolve));
-    const url = `http://127.0.0.1:${docraptor.address().port}/docs`;
-    interceptor = axios.interceptors.request.use(config => ({ ...config, url, proxy: false }));
+    url = `http://127.0.0.1:${docraptor.address().port}/docs`;
+    interceptor = axios.interceptors.request.use(config => ({
+      ...config,
+      url,
+      timeout,
+      proxy: false,
+    }));
+    // Sees each record exactly as bunyan serializes it for stdout and the log file.
+    logger.addStream({
+      level: 'info',
+      stream: new Writable({
+        write(chunk, _encoding, done) {
+          output += chunk;
+          done();
+        },
+      }),
+    });
 
     jest.spyOn(S3Client.prototype, 'send').mockImplementation(async command => {
       const { Key, Body } = command.input;
@@ -84,15 +106,61 @@ describe('POST /pdf storage', () => {
     expect(fetched.body).toEqual(pdfBytes);
   });
 
-  it('logs the DocRaptor reason as text when a conversion fails', async () => {
-    failure = '<error>Document content is invalid.</error>';
-    const logged = jest.spyOn(logger, 'error').mockImplementation(() => {});
+  const html = '<h1>Quarterly figures for the board</h1>';
+  const uuid = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 
-    const response = await request(app)
-      .post('/pdf')
-      .send({ html: '<h1>Hi</h1>', uuid: '7c9e6679-7425-40de-944b-e07fc1f90ae7' });
-
+  async function failedRecord() {
+    output = '';
+    const response = await request(app).post('/pdf').send({ html, uuid });
     expect(response.status).toBe(500);
-    expect(logged.mock.calls[0][1].response.data).toBe(failure);
+    for (const secret of ['fake-docraptor-key', 'Quarterly figures', 'user_credentials']) {
+      expect(output).not.toContain(secret);
+    }
+    expect(output).not.toContain('document_content');
+    return JSON.parse(output);
+  }
+
+  it('logs the status, code and DocRaptor reason of a rejected conversion', async () => {
+    failure = '<error>Document content is invalid.</error>';
+
+    expect(await failedRecord()).toMatchObject({
+      uuid,
+      status: 422,
+      code: 'ERR_BAD_REQUEST',
+      errorMessage: 'Request failed with status code 422',
+      reason: failure,
+    });
+  });
+
+  it.each([
+    ['the submitted HTML', `<error>Bad input: ${html}</error>`],
+    ['escaped HTML', '<error>&lt;h1&gt;Quarterly figures for the board</error>'],
+    ['the API key', '<error>Unknown key fake-docraptor-key</error>'],
+  ])('withholds a DocRaptor reason that repeats %s', async (_label, body) => {
+    failure = body;
+
+    expect((await failedRecord()).reason).toBe('[withheld: repeats the request]');
+  });
+
+  it('cuts a long DocRaptor reason short', async () => {
+    failure = 'x'.repeat(5000);
+
+    expect((await failedRecord()).reason).toHaveLength(500);
+  });
+
+  it('logs only the code and message of a timeout', async () => {
+    hang = true;
+    timeout = 200;
+
+    expect(await failedRecord()).toMatchObject({ uuid, code: 'ECONNABORTED' });
+    hang = false;
+    timeout = 0;
+  });
+
+  it('logs only the code and message of a network error', async () => {
+    // Port 1 on loopback has no listener.
+    url = 'http://127.0.0.1:1/docs';
+
+    expect(await failedRecord()).toMatchObject({ uuid, code: 'ECONNREFUSED' });
   });
 });
