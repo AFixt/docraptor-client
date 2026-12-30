@@ -1,7 +1,7 @@
 # docraptor-client — Backlog plan
 
 As of 2026-12-30. Tier 6. Tracker: GitHub AFixt/docraptor-client (moved from eventably; the old name redirects).
-Open on 2026-12-30: issue #77 and PR #79 (Release v1.2.1).
+Open on 2026-12-30: issue #77.
 
 ## Goal
 
@@ -19,10 +19,7 @@ Nothing outside this list is required for Done.
 
 ## Finish first: existing work
 
-1. PR #79 (Release v1.2.1): run `/pr-review`; Karl merges it. It brings the axios fix (#73) and
-   the corrupted-PDF fix (#81) to main.
-
-- WIP rule: no new PR opens while #79 is open.
+None.
 
 ## Work items (in order)
 
@@ -30,6 +27,9 @@ Nothing outside this list is required for Done.
 
 - PR #68 Release v1.2.0. Done 2026-12-23.
   - Verify: `git merge-base --is-ancestor 806882a origin/main`; `gh release view v1.2.0`.
+- PR #79 Release v1.2.1. Done 2026-12-30. It brought the axios fix (#73), the corrupted-PDF fix
+  (#81), and the tagged-PDF and error-log fixes (#82) to main.
+  - Verify: `git merge-base --is-ancestor v1.2.1 origin/main`; `gh release view v1.2.1`.
 
 ### Milestone 2 — scanners green (done)
 
@@ -74,3 +74,4 @@ None.
 - 2026-12-30: Removed "Current state", which was out of date, and updated the lines that listed #65 and
   #69 as open. #65 closed on 2026-12-23 and #77 tracks the vendored axios. Both decisions are settled.
   Recorded that `security:osv` is red again.
+- 2026-12-30: Moved #79 to done and removed its WIP rule, because v1.2.1 is released.
