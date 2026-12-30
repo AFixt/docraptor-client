@@ -1,5 +1,6 @@
 /**
- * The stored PDF must be the exact bytes DocRaptor returns (#80).
+ * The stored PDF must be the exact bytes DocRaptor returns (#80), and a failed
+ * conversion must log only named, safe fields.
  *
  * No real service is called: the real axios client is pointed at a local HTTP
  * server, so its response decoding runs, and S3 is held in memory.
@@ -38,9 +39,9 @@ const pdfBytes = Buffer.concat([
 describe('POST /pdf storage', () => {
   const stored = new Map();
   let docraptor;
-  let failure = null;
-  let hang = false;
-  let timeout = 0;
+  let failure;
+  let hang;
+  let timeout;
   let url;
   let output = '';
   let interceptor;
@@ -60,7 +61,6 @@ describe('POST /pdf storage', () => {
       res.end(pdfBytes);
     });
     await new Promise(resolve => docraptor.listen(0, '127.0.0.1', resolve));
-    url = `http://127.0.0.1:${docraptor.address().port}/docs`;
     interceptor = axios.interceptors.request.use(config => ({
       ...config,
       url,
@@ -88,6 +88,13 @@ describe('POST /pdf storage', () => {
     });
   });
 
+  beforeEach(() => {
+    failure = null;
+    hang = false;
+    timeout = 0;
+    url = `http://127.0.0.1:${docraptor.address().port}/docs`;
+  });
+
   afterAll(async () => {
     axios.interceptors.request.eject(interceptor);
     jest.restoreAllMocks();
@@ -109,58 +116,56 @@ describe('POST /pdf storage', () => {
   const html = '<h1>Quarterly figures for the board</h1>';
   const uuid = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 
+  const bunyanFields = new Set(['name', 'hostname', 'pid', 'level', 'time', 'v']);
+
+  // The whole record except bunyan's own fields, so an extra field fails the test.
   async function failedRecord() {
     output = '';
     const response = await request(app).post('/pdf').send({ html, uuid });
     expect(response.status).toBe(500);
-    for (const secret of ['fake-docraptor-key', 'Quarterly figures', 'user_credentials']) {
-      expect(output).not.toContain(secret);
-    }
-    expect(output).not.toContain('document_content');
-    return JSON.parse(output);
+    return Object.fromEntries(
+      Object.entries(JSON.parse(output)).filter(([field]) => !bunyanFields.has(field)),
+    );
   }
 
-  it('logs the status, code and DocRaptor reason of a rejected conversion', async () => {
-    failure = '<error>Document content is invalid.</error>';
+  it.each([
+    ['a plain reason', '<error>Document content is invalid.</error>'],
+    ['the submitted HTML', `<error>Bad input: ${html}</error>`],
+    ['a short part of the HTML', '<error>Bad input: board</error>'],
+    ['the API key', '<error>Unknown key fake-docraptor-key</error>'],
+  ])('logs only named fields when DocRaptor replies with %s', async (_label, body) => {
+    failure = body;
 
-    expect(await failedRecord()).toMatchObject({
+    expect(await failedRecord()).toEqual({
       uuid,
       status: 422,
       code: 'ERR_BAD_REQUEST',
       errorMessage: 'Request failed with status code 422',
-      reason: failure,
+      msg: 'Error creating PDF',
     });
   });
 
-  it.each([
-    ['the submitted HTML', `<error>Bad input: ${html}</error>`],
-    ['escaped HTML', '<error>&lt;h1&gt;Quarterly figures for the board</error>'],
-    ['the API key', '<error>Unknown key fake-docraptor-key</error>'],
-  ])('withholds a DocRaptor reason that repeats %s', async (_label, body) => {
-    failure = body;
-
-    expect((await failedRecord()).reason).toBe('[withheld: repeats the request]');
-  });
-
-  it('cuts a long DocRaptor reason short', async () => {
-    failure = 'x'.repeat(5000);
-
-    expect((await failedRecord()).reason).toHaveLength(500);
-  });
-
-  it('logs only the code and message of a timeout', async () => {
+  it('logs only named fields for a timeout', async () => {
     hang = true;
     timeout = 200;
 
-    expect(await failedRecord()).toMatchObject({ uuid, code: 'ECONNABORTED' });
-    hang = false;
-    timeout = 0;
+    expect(await failedRecord()).toEqual({
+      uuid,
+      code: 'ECONNABORTED',
+      errorMessage: 'timeout of 200ms exceeded',
+      msg: 'Error creating PDF',
+    });
   });
 
-  it('logs only the code and message of a network error', async () => {
+  it('logs only named fields for a network error', async () => {
     // Port 1 on loopback has no listener.
     url = 'http://127.0.0.1:1/docs';
 
-    expect(await failedRecord()).toMatchObject({ uuid, code: 'ECONNREFUSED' });
+    expect(await failedRecord()).toEqual({
+      uuid,
+      code: 'ECONNREFUSED',
+      errorMessage: 'connect ECONNREFUSED 127.0.0.1:1',
+      msg: 'Error creating PDF',
+    });
   });
 });
