@@ -59,7 +59,7 @@ This is a Node.js API service that proxies DocRaptor's HTML-to-PDF conversion se
 
 ### Key Configuration
 
-- **Accessibility features**: PDFs are generated with `accessibility: true`, `tag_svg: true`, and `pdf_profile: 'PDF/UA-1'`
+- **Accessibility features**: PDFs are generated with `accessibility: true`, `tag_svg: true`, and `profile: 'PDF/UA-1'` (all under `prince_options`)
 - **Test mode**: DocRaptor API calls use `test: true` flag
 - **AWS SDK**: Uses `@aws-sdk/client-s3` (v3) for S3 operations
 

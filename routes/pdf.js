@@ -55,7 +55,7 @@ router.post('/', async (req, res) => {
             accessibility: true,
             tag_svg: true,
             lang: 'en',
-            pdf_profile: 'PDF/UA-1',
+            profile: 'PDF/UA-1',
           },
         },
       },
@@ -73,11 +73,16 @@ router.post('/', async (req, res) => {
     logger.info(`PDF created and uploaded to S3 with UUID: ${uuid}`);
     res.status(201).send('PDF created and uploaded.');
   } catch (error) {
-    // The binary response type also applies to errors; decode so the log is readable.
-    if (Buffer.isBuffer(error.response?.data)) {
-      error.response.data = error.response.data.toString('utf8');
-    }
-    logger.error('Error creating PDF', error);
+    // Log named fields only, never the error or the response body.
+    logger.error(
+      {
+        uuid,
+        errorMessage: error.message,
+        code: error.code ?? error.name,
+        status: error.response?.status ?? error.$metadata?.httpStatusCode,
+      },
+      'Error creating PDF',
+    );
     res.status(500).send('Error creating PDF');
   }
 });
