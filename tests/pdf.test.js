@@ -1,3 +1,4 @@
+const zlib = require('node:zlib');
 const request = require('supertest');
 const express = require('express');
 const pdfRouter = require('../routes/pdf');
@@ -24,6 +25,22 @@ describe('PDF Routes', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers['content-type']).toBe('application/pdf');
+  });
+
+  it('should create a tagged PDF', async () => {
+    const response = await request(app).get(`/pdf/${uuid}`).buffer(true);
+    const pdf = response.body.toString('latin1');
+    // The document catalog, which names the tag tree, sits in a compressed stream.
+    const streams = [...pdf.matchAll(/stream\r?\n([\s\S]*?)endstream/g)].map(([, data]) => {
+      try {
+        // eslint-disable-next-line n/no-sync -- a test; blocking is fine here
+        return zlib.inflateSync(Buffer.from(data, 'latin1')).toString('latin1');
+      } catch {
+        return data;
+      }
+    });
+
+    expect([pdf, ...streams].join('\n')).toContain('/StructTreeRoot');
   });
 
   it('should check if a PDF exists', async () => {
