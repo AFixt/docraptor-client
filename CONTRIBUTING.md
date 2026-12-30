@@ -40,6 +40,8 @@ npm run test
 
 - Write tests that cover all possible scenarios.
 - Do not use mocks; tests should interact with real services and resources.
+  The exception is `tests/pdf.storage.test.js`, which calls a local HTTP server and
+  holds S3 in memory.
 - Ensure tests clean up any resources they create (e.g., test files should be deleted rather than saved).
 
 ## Commit messages
