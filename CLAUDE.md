@@ -24,7 +24,9 @@ This is a Node.js API service that proxies DocRaptor's HTML-to-PDF conversion se
 
 - **Run all tests**: `npm run test`
 - Tests use Jest and Supertest
-- Tests interact with real services (DocRaptor API and AWS S3) - no mocks are used
+- Tests interact with real services (DocRaptor API and AWS S3) - no mocks are used.
+  The exception is `tests/pdf.storage.test.js`, which calls a local HTTP server and
+  holds S3 in memory
 - Tests must clean up resources they create (PDFs are deleted after testing)
 
 ### Quality & Security Checks
@@ -57,7 +59,7 @@ This is a Node.js API service that proxies DocRaptor's HTML-to-PDF conversion se
 
 ### Key Configuration
 
-- **Accessibility features**: PDFs are generated with `accessibility: true`, `tag_svg: true`, and `pdf_profile: 'PDF/UA-1'`
+- **Accessibility features**: PDFs are generated with `accessibility: true`, `tag_svg: true`, and `profile: 'PDF/UA-1'` (all under `prince_options`)
 - **Test mode**: DocRaptor API calls use `test: true` flag
 - **AWS SDK**: Uses `@aws-sdk/client-s3` (v3) for S3 operations
 
